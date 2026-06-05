@@ -7,7 +7,7 @@ class AuthService {
   static const String _usersKey = 'registered_users';
   static const String _currentUserKey = 'current_user';
   static const String _rememberMeKey = 'remember_me';
-
+  
   /// Register a new user
   static Future<AuthResult> register({
     required String fullName,
@@ -200,3 +200,4 @@ class UserData {
     required this.fullName,
   });
 }
+

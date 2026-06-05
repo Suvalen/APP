@@ -1,126 +1,66 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../widgets/auth_buttons.dart';
 
+/// Welcome page — logo + Login / Sign up buttons. First screen after splash.
+///
+/// Uses the black auth scheme (AuthColors). Adaptive: content is capped at a
+/// max width and centered, so it looks right on phones and doesn't stretch
+/// awkwardly on tablets.
 class LoginScreen extends StatelessWidget {
   const LoginScreen({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
+      backgroundColor: AuthColors.bg,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F8FA),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              children: [
-              // Hero Image Section
-              Container(
-                width: double.infinity,
-                height: 331,
-                decoration: const BoxDecoration(
-                  image: DecorationImage(
-                    image: AssetImage('assets/images/FullLogo_Transparent.png'),
-                    fit: BoxFit.cover,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(height: 40),
+
+                  // Logo — contained (no cropping), scales with screen but
+                  // capped so it doesn't get huge on tablets.
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final logoSize =
+                          (constraints.maxWidth * 0.8).clamp(220.0, 340.0);
+                      return Image.asset(
+                        'assets/images/FullLogo_Transparent.png',
+                        width: logoSize,
+                        height: logoSize,
+                        fit: BoxFit.contain,
+                      );
+                    },
                   ),
-                ),
+
+                  const SizedBox(height: 48),
+
+                  AuthPrimaryButton(
+                    label: 'Log in',
+                    onPressed: () =>
+                        Navigator.of(context).pushNamed('/loginform'),
+                  ),
+                  const SizedBox(height: 16),
+                  AuthSecondaryButton(
+                    label: 'Sign up',
+                    onPressed: () =>
+                        Navigator.of(context).pushNamed('/register'),
+                  ),
+
+                  const SizedBox(height: 40),
+                ],
               ),
-
-              const SizedBox(height: 75),
-
-              // Buttons Section
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  children: [
-                    // Log in Button
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pushNamed('/loginform'),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 15.27,
-                          vertical: 17.18,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF141718),
-                          borderRadius: BorderRadius.circular(95.45),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x3F17CE92),
-                              blurRadius: 24,
-                              offset: Offset(4, 8),
-                              spreadRadius: 0,
-                            ),
-                          ],
-                        ),
-                        child: const Text(
-                          'Log in',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontFamily: 'Urbanist',
-                            fontWeight: FontWeight.w700,
-                            height: 1.60,
-                            letterSpacing: 0.20,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 22.91),
-
-                    // Sign up Button
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pushNamed('/register'),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 15.27,
-                          vertical: 17.18,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE3E3E3),
-                          borderRadius: BorderRadius.circular(95.45),
-                        ),
-                        child: const Text(
-                          'Sign up',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Color(0xFFB1B1B1),
-                            fontSize: 17.18,
-                            fontFamily: 'Urbanist',
-                            fontWeight: FontWeight.w700,
-                            height: 1.60,
-                            letterSpacing: 0.19,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 55),
-
-                    // Continue With Accounts Text
-                    
-
-                    const SizedBox(height: 24),
-
-                    // Social Login Buttons
-                   
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
 }
-
-// IMPROVED: Added navigation handlers to Login and Sign up buttons, fixed image loading with AssetImage, and made social buttons interactive

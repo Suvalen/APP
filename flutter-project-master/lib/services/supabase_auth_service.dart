@@ -15,7 +15,6 @@ class SupabaseAuthService {
     required String password,
   }) async {
     try {
-      // Sign up with Supabase Auth
       final AuthResponse response = await _supabase.auth.signUp(
         email: email,
         password: password,
@@ -31,33 +30,7 @@ class SupabaseAuthService {
         );
       }
 
-      print('✅ User registered in auth: $email (ID: ${response.user!.id})');
-
-      // Wait for trigger to create profile
-      await Future.delayed(const Duration(milliseconds: 1000));
-
-      // Verify profile was created, if not create it manually
-      try {
-        final profile = await _supabase
-            .from('profiles')
-            .select()
-            .eq('id', response.user!.id)
-            .single();
-        
-        print('✅ Profile verified: ${profile['full_name']}');
-      } catch (e) {
-        // Trigger didn't work, create profile manually
-        print('⚠️ Trigger failed, creating profile manually...');
-        
-        await _supabase.from('profiles').insert({
-          'id': response.user!.id,
-          'email': email,
-          'full_name': fullName,
-        });
-        
-        print('✅ Profile created manually');
-      }
-
+      // Trigger handles profile creation automatically
       return AuthResult(
         success: true,
         message: 'Registration successful!',
@@ -77,6 +50,126 @@ class SupabaseAuthService {
         success: false,
         message: 'Registration failed: $e',
       );
+    }
+  }
+
+  /// Verify the 6-digit signup code sent to the user's email.
+  /// On success the user's email is confirmed and they are signed in.
+  static Future<AuthResult> verifySignupOtp({
+    required String email,
+    required String token,
+  }) async {
+    try {
+      final AuthResponse response = await _supabase.auth.verifyOTP(
+        type: OtpType.signup,
+        email: email,
+        token: token.trim(),
+      );
+
+      if (response.user == null) {
+        return AuthResult(
+          success: false,
+          message: 'Verification failed. Please try again.',
+        );
+      }
+
+      // Ensure a profile row exists (trigger usually handles this, but be safe)
+      try {
+        await _supabase
+            .from('profiles')
+            .select()
+            .eq('id', response.user!.id)
+            .single();
+      } catch (_) {
+        await _supabase.from('profiles').insert({
+          'id': response.user!.id,
+          'email': email,
+          'full_name': response.user!.userMetadata?['full_name'] ?? 'User',
+        });
+      }
+
+      return AuthResult(
+        success: true,
+        message: 'Email verified successfully!',
+        user: UserData(
+          id: response.user!.id,
+          email: email,
+          fullName: response.user!.userMetadata?['full_name'] ?? 'User',
+        ),
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, message: _getErrorMessage(e.message));
+    } catch (e) {
+      return AuthResult(success: false, message: 'Verification failed: $e');
+    }
+  }
+
+  /// Resend the signup verification code.
+  static Future<AuthResult> resendSignupOtp(String email) async {
+    try {
+      await _supabase.auth.resend(type: OtpType.signup, email: email);
+      return AuthResult(success: true, message: 'A new code has been sent.');
+    } on AuthException catch (e) {
+      return AuthResult(success: false, message: _getErrorMessage(e.message));
+    } catch (e) {
+      return AuthResult(success: false, message: 'Failed to resend code: $e');
+    }
+  }
+
+  /// Step 1 of password reset: send a 6-digit recovery code to the email.
+  static Future<AuthResult> sendPasswordResetCode(String email) async {
+    try {
+      await _supabase.auth.resetPasswordForEmail(email);
+      return AuthResult(
+        success: true,
+        message: 'A reset code has been sent to your email.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, message: _getErrorMessage(e.message));
+    } catch (e) {
+      return AuthResult(
+          success: false, message: 'Failed to send reset code: $e');
+    }
+  }
+
+  /// Step 2 of password reset: verify the recovery code and set a new password.
+  static Future<AuthResult> verifyRecoveryAndUpdatePassword({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    try {
+      // Verify the recovery OTP — this creates a temporary recovery session
+      final AuthResponse response = await _supabase.auth.verifyOTP(
+        type: OtpType.recovery,
+        email: email,
+        token: token.trim(),
+      );
+
+      if (response.user == null) {
+        return AuthResult(
+          success: false,
+          message: 'Invalid or expired code. Please try again.',
+        );
+      }
+
+      // Now update the password within the recovery session
+      await _supabase.auth.updateUser(
+        UserAttributes(password: newPassword),
+      );
+
+      // Sign out so the user logs in fresh with the new password
+      await _supabase.auth.signOut();
+
+      return AuthResult(
+        success: true,
+        message: 'Password updated. Please log in with your new password.',
+      );
+    } on AuthException catch (e) {
+      return AuthResult(success: false, message: _getErrorMessage(e.message));
+    } catch (e) {
+      return AuthResult(
+          success: false, message: 'Failed to reset password: $e');
     }
   }
 
@@ -103,7 +196,8 @@ class SupabaseAuthService {
       if (response.user!.emailConfirmedAt == null) {
         return AuthResult(
           success: false,
-          message: 'Please verify your email before logging in. Check your inbox.',
+          message:
+              'Please verify your email before logging in. Check your inbox.',
         );
       }
 
@@ -132,7 +226,7 @@ class SupabaseAuthService {
       } catch (e) {
         // Profile doesn't exist, create it now
         print('⚠️ Profile not found, creating one...');
-        
+
         await _supabase.from('profiles').insert({
           'id': response.user!.id,
           'email': email,
@@ -180,11 +274,8 @@ class SupabaseAuthService {
     if (user == null) return null;
 
     try {
-      final profile = await _supabase
-          .from('profiles')
-          .select()
-          .eq('id', user.id)
-          .single();
+      final profile =
+          await _supabase.from('profiles').select().eq('id', user.id).single();
 
       return UserData(
         id: user.id,
@@ -249,6 +340,37 @@ class SupabaseAuthService {
       return AuthResult(
         success: false,
         message: 'Failed to update profile: $e',
+      );
+    }
+  }
+
+  /// Permanently delete the current user's account and all their data.
+  /// Calls the 'delete-account' Edge Function (which runs server-side with
+  /// service-role privileges), then signs out locally.
+  static Future<AuthResult> deleteAccount() async {
+    try {
+      final response = await _supabase.functions.invoke('delete-account');
+
+      if (response.status == 200) {
+        // Clear local session/state
+        await _supabase.auth.signOut();
+        await _storage.delete(key: _rememberMeKey);
+        return AuthResult(
+          success: true,
+          message: 'Your account has been deleted.',
+        );
+      }
+
+      // Try to surface the server's error message
+      final data = response.data;
+      final msg = (data is Map && data['error'] != null)
+          ? data['error'].toString()
+          : 'Failed to delete account. Please try again.';
+      return AuthResult(success: false, message: msg);
+    } catch (e) {
+      return AuthResult(
+        success: false,
+        message: 'Failed to delete account: $e',
       );
     }
   }

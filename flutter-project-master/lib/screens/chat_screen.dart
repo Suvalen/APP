@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../models/saved_chat.dart';
 import '../services/supabase_chat_storage_service.dart';
 import '../services/supabase_auth_service.dart';
+import '../theme/app_theme.dart';
 
 // Message model
 class ChatMessage {
@@ -19,8 +20,11 @@ class ChatMessage {
   }) : timestamp = timestamp ?? DateTime.now();
 }
 
-// Main chat interface screen
-// Shows AI capability cards and message input field
+/// Main chat interface.
+///
+/// Empty state shows a greeting, a Symptom Check entry point, and tappable
+/// health prompt chips (which send a real message). Once messages exist, it
+/// switches to a header with save/clear and the message list.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
 
@@ -32,13 +36,18 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final List<ChatMessage> _messages = [];
+  bool _isLoading = false;
 
-  final List<String> _capabilities = [
-    'Remembers what user said earlier in the conversation',
-    'Allows user to provide follow-up questions and corrections',
-    'Trained to decline inappropriate requests',
-    'May occasionally generate incorrect information',
-    'Limited knowledge of world and events after 2023',
+  // Suggested prompts — tapping sends the text as a real message.
+  static const List<_Prompt> _suggestedPrompts = [
+    _Prompt(Icons.thermostat_outlined,
+        'What temperature counts as a fever in adults?'),
+    _Prompt(Icons.medication_outlined,
+        'What are common side effects of ibuprofen?'),
+    _Prompt(Icons.favorite_outline,
+        'What is a normal resting heart rate for adults?'),
+    _Prompt(Icons.healing_outlined,
+        'How do I treat a minor burn at home?'),
   ];
 
   @override
@@ -48,33 +57,22 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  bool _isLoading = false;
-  
-  void _sendMessage() async {
-    if (_messageController.text.trim().isEmpty || _isLoading) return;
-    
-    String userMessage = _messageController.text.trim();
+  void _sendMessage({String? presetText}) async {
+    final text = (presetText ?? _messageController.text).trim();
+    if (text.isEmpty || _isLoading) return;
+
     _messageController.clear();
-    
-    // Add user message
+
     setState(() {
-      _messages.add(ChatMessage(
-        text: userMessage,
-        isUser: true,
-      ));
+      _messages.add(ChatMessage(text: text, isUser: true));
       _isLoading = true;
     });
     _scrollToBottom();
-    
-    // Call Flask API
+
     try {
-      String response = await ApiService.sendMessage(userMessage);
-      
+      final response = await ApiService.sendMessage(text);
       setState(() {
-        _messages.add(ChatMessage(
-          text: response,
-          isUser: false,
-        ));
+        _messages.add(ChatMessage(text: response, isUser: false));
         _isLoading = false;
       });
     } catch (e) {
@@ -86,7 +84,6 @@ class _ChatScreenState extends State<ChatScreen> {
         _isLoading = false;
       });
     }
-    
     _scrollToBottom();
   }
 
@@ -102,54 +99,47 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  // Pull-to-refresh to clear chat
+  // Pull-to-refresh / clear button: confirm then clear conversation.
   Future<void> _onPullToRefresh() async {
-    // Show confirmation dialog
-    bool? confirm = await showDialog<bool>(
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.lg)),
+        title: Row(
           children: [
-            Icon(Icons.delete_sweep, color: Color(0xFF155DFC)),
-            SizedBox(width: 8),
-            Text('Clear Chat?'),
+            const Icon(Icons.delete_sweep_rounded, color: AppColors.primary),
+            const SizedBox(width: AppSpacing.sm),
+            Text('Clear chat?', style: AppText.titleMd),
           ],
         ),
-        content: const Text('This will clear all messages and conversation history.'),
+        content: Text(
+          'This will clear all messages and conversation history.',
+          style: AppText.bodyMuted,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text('Cancel',
+                style: AppText.button.copyWith(color: AppColors.textSecondary)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear', style: TextStyle(color: Colors.red)),
+            child: Text('Clear',
+                style: AppText.button.copyWith(color: AppColors.danger)),
           ),
         ],
       ),
     );
 
     if (confirm == true) {
-      // Clear on server
       await ApiService.clearConversation();
-      
-      // Clear locally
-      setState(() {
-        _messages.clear();
-      });
-
+      setState(() => _messages.clear());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 8),
-                Text('Chat cleared'),
-              ],
-            ),
-            backgroundColor: Color(0xFF155DFC),
+            content: Text('Chat cleared'),
+            backgroundColor: AppColors.primary,
             duration: Duration(seconds: 2),
           ),
         );
@@ -157,7 +147,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  // Save current chat to archive
+  // Save current chat to archive.
   Future<void> _saveCurrentChat() async {
     if (_messages.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -165,71 +155,41 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       return;
     }
-
-    // Get current user
-    final currentUser = await SupabaseAuthService.getCurrentUser();
-    if (currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please login to save chats')),
-      );
-      return;
-    }
-
-    // Generate title from first user message or use timestamp
-    String title;
+    // Build title and show dialog IMMEDIATELY (no network wait first)
     final firstUserMsg = _messages.firstWhere(
       (m) => m.isUser,
       orElse: () => _messages.first,
     );
-    
-    if (firstUserMsg.text.length > 40) {
-      title = '${firstUserMsg.text.substring(0, 40)}...';
-    } else {
-      title = firstUserMsg.text;
-    }
+    final String title = firstUserMsg.text.length > 40
+        ? '${firstUserMsg.text.substring(0, 40)}...'
+        : firstUserMsg.text;
 
-    // Show dialog to edit title
-    final TextEditingController titleController = TextEditingController(text: title);
-    
+    final titleController = TextEditingController(text: title);
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.lg)),
+        title: Row(
           children: [
-            Icon(Icons.bookmark, color: Color(0xFF155DFC)),
-            SizedBox(width: 8),
-            Text('Save Chat'),
+            const Icon(Icons.bookmark_rounded, color: AppColors.primary),
+            const SizedBox(width: AppSpacing.sm),
+            Text('Save chat', style: AppText.titleMd),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Give this conversation a title:'),
-            const SizedBox(height: 12),
+            Text('Give this conversation a title:', style: AppText.bodyMuted),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: titleController,
               autofocus: true,
-              style: const TextStyle(
-                fontFamily: 'Urbanist',
-                fontSize: 16,
-              ),
-              decoration: InputDecoration(
-                hintText: 'e.g., Diabetes Information',
-                hintStyle: const TextStyle(
-                  color: Color(0xFFA3A3A8),
-                  fontFamily: 'Urbanist',
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: Color(0xFFE1E1E1)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: Color(0xFF155DFC), width: 2),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              style: AppText.body,
+              decoration: const InputDecoration(
+                hintText: 'e.g., Diabetes information',
               ),
               maxLength: 50,
             ),
@@ -238,67 +198,53 @@ class _ChatScreenState extends State<ChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text('Cancel',
+                style: AppText.button.copyWith(color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF155DFC),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
             child: const Text('Save'),
           ),
         ],
       ),
     );
 
+    // Only fetch the user once the user has actually confirmed
     if (confirmed == true && titleController.text.isNotEmpty) {
-      // Convert messages to SavedMessage format
-      final savedMessages = _messages.map((m) => SavedMessage(
-        text: m.text,
-        isUser: m.isUser,
-        timestamp: m.timestamp,
-      )).toList();
+      final currentUser = await SupabaseAuthService.getCurrentUser();
+      if (currentUser == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please login to save chats')),
+          );
+        }
+        return;
+      }
 
-      // Create SavedChat (userId is handled by Supabase automatically)
+      final savedMessages = _messages
+          .map((m) => SavedMessage(
+                text: m.text,
+                isUser: m.isUser,
+                timestamp: m.timestamp,
+              ))
+          .toList();
+
       final savedChat = SavedChat(
         id: const Uuid().v4(),
-        userId: currentUser.email, // Keep for local model compatibility
+        userId: currentUser.email,
         title: titleController.text.trim(),
         messages: savedMessages,
         savedAt: DateTime.now(),
         messageCount: _messages.length,
       );
 
-      // Save to storage
       await SupabaseChatStorageService.saveChat(savedChat);
-      print('💾 Chat saved! ID: ${savedChat.id}, Title: "${savedChat.title}", User: ${savedChat.userId}');
-      final chatCount = await SupabaseChatStorageService.getChatCount();
-      print('📊 Total saved chats for ${currentUser.email}: $chatCount');
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('Saved "${titleController.text.trim()}"'),
-                ),
-              ],
-            ),
-            backgroundColor: const Color(0xFF155DFC),
-            action: SnackBarAction(
-              label: 'View',
-              textColor: Colors.white,
-              onPressed: () {
-                // Navigate to search page to view saved chats
-                DefaultTabController.of(context).animateTo(1); // Index 1 = Search tab
-              },
-            ),
+            content: Text('Saved "${titleController.text.trim()}"'),
+            backgroundColor: AppColors.primary,
             duration: const Duration(seconds: 3),
           ),
         );
@@ -312,385 +258,345 @@ class _ChatScreenState extends State<ChatScreen> {
       children: [
         Column(
           children: [
-            // Header with save/clear buttons (only show when messages exist)
             if (_messages.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(
-                    bottom: BorderSide(color: Color(0xFFE1E1E1), width: 1),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Medi-Bot',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        fontFamily: 'Urbanist',
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        // Save button
-                        IconButton(
-                          icon: const Icon(Icons.bookmark_border, color: Color(0xFF155DFC)),
-                          onPressed: _saveCurrentChat,
-                          tooltip: 'Save chat',
-                        ),
-                        // Clear button
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, color: Colors.red),
-                          onPressed: _onPullToRefresh,
-                          tooltip: 'Clear chat',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-            // Header with logo (only show when no messages)
-            if (_messages.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 120,
-                      height: 120,
-                      decoration: const BoxDecoration(
-                        image: DecorationImage(
-                          image: AssetImage('assets/images/FullLogo_Transparent.png'),
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Medi-Bot',
-                      style: TextStyle(
-                        color: Color(0xFF131416),
-                        fontSize: 24,
-                        fontFamily: 'Urbanist',
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Message list or capability cards
+              _buildActiveHeader()
+            else
+              _buildEmptyHeader(),
             Expanded(
               child: _messages.isEmpty
-                  ? SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        children: [
-                          // Diagnosis Mode Button
-                          const SizedBox(height: 8),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.of(context).pushNamed('/diagnosis');
-                            },
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    Color(0xFF155DFC),
-                                    Color(0xFF1E6FFF),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF155DFC).withOpacity(0.4),
-                                    blurRadius: 16,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 56,
-                                    height: 56,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.2),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(
-                                      Icons.health_and_safety_rounded,
-                                      color: Colors.white,
-                                      size: 32,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'Start Diagnosis',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 18,
-                                            fontFamily: 'Urbanist',
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Get AI-powered health assessment',
-                                          style: TextStyle(
-                                            color: Colors.white.withOpacity(0.9),
-                                            fontSize: 13,
-                                            fontFamily: 'Urbanist',
-                                            fontWeight: FontWeight.w400,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.arrow_forward_rounded,
-                                    color: Colors.white,
-                                    size: 24,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-
-                          const SizedBox(height: 32),
-
-                          const Text(
-                            'Capabilities',
-                            style: TextStyle(
-                              color: Color(0xFF616161),
-                              fontSize: 16,
-                              fontFamily: 'Urbanist',
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          ..._capabilities.map((capability) => Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _buildCapabilityCard(capability),
-                              )),
-                          const SizedBox(height: 20),
-                        ],
-                      ),
-                    )
+                  ? _buildEmptyState()
                   : RefreshIndicator(
-                      color: const Color(0xFF155DFC),
-                      backgroundColor: Colors.white,
+                      color: AppColors.primary,
+                      backgroundColor: AppColors.surface,
                       onRefresh: _onPullToRefresh,
                       child: ListView.builder(
                         controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md, vertical: AppSpacing.md),
                         itemCount: _messages.length,
-                        itemBuilder: (context, index) {
-                          return _buildMessageBubble(_messages[index]);
-                        },
+                        itemBuilder: (context, index) =>
+                            _buildMessageBubble(_messages[index]),
                       ),
                     ),
             ),
-
-            // Message input field at bottom
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(
-                  top: BorderSide(
-                    color: Color(0xFFE1E1E1),
-                    width: 1,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      decoration: ShapeDecoration(
-                        color: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(7),
-                          side: const BorderSide(
-                            color: Color(0xFFE1E1E1),
-                            width: 1,
-                          ),
-                        ),
-                      ),
-                      child: TextField(
-                        controller: _messageController,
-                        style: const TextStyle(
-                          color: Color(0xFF323142),
-                          fontSize: 16,
-                          fontFamily: 'Urbanist',
-                          fontWeight: FontWeight.w400,
-                        ),
-                        decoration: const InputDecoration(
-                          hintText: 'Send a message.',
-                          hintStyle: TextStyle(
-                            color: Color(0xFFA3A3A8),
-                            fontSize: 16,
-                            fontFamily: 'Urbanist',
-                            fontWeight: FontWeight.w400,
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        onSubmitted: (_) => _sendMessage(),
-                        maxLines: null,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    onTap: _isLoading ? null : _sendMessage,
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: ShapeDecoration(
-                        color: _isLoading ? Colors.grey : const Color(0xFF155DFC),
-                        shape: const CircleBorder(),
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.send_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildInputBar(),
           ],
         ),
-        // Settings icon button
         const SettingsIconButton(),
       ],
     );
   }
 
-  Widget _buildMessageBubble(ChatMessage message) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+  // --------------------------------------------------------------------------
+  // Headers
+  // --------------------------------------------------------------------------
+  Widget _buildActiveHeader() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md, AppSpacing.sm, 72, AppSpacing.sm),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
+      ),
       child: Row(
-        mainAxisAlignment: message.isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Bot avatar on left
-          if (!message.isUser) ...[
-            Container(
-              width: 37,
-              height: 37,
-              decoration: const ShapeDecoration(
-                color: Color(0xFF141718),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(5)),
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryTint,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
+                child: const Icon(Icons.medical_services_rounded,
+                    color: AppColors.primary, size: 18),
               ),
-              child: const Icon(
-                Icons.smart_toy_outlined,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          // Message bubble
-          Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: ShapeDecoration(
-                color: message.isUser
-                    ? const Color(0xFF155DFC)  // Blue for user messages
-                    : const Color(0xFFF7F7F8), // Gray for bot messages
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(12),
-                    topRight: const Radius.circular(12),
-                    bottomLeft: message.isUser ? const Radius.circular(12) : const Radius.circular(2),
-                    bottomRight: message.isUser ? const Radius.circular(2) : const Radius.circular(12),
-                  ),
-                ),
-              ),
-              child: Text(
-                message.text,
-                style: TextStyle(
-                  color: message.isUser ? Colors.white : const Color(0xFF2E2E2E),
-                  fontSize: 14,
-                  fontFamily: 'Urbanist',
-                  fontWeight: FontWeight.w400,
-                  height: 1.4,
-                ),
-              ),
-            ),
+              const SizedBox(width: AppSpacing.sm),
+              Text('Medi-Bot', style: AppText.titleLg),
+            ],
           ),
-          // Spacing on the opposite side to prevent full width
-          if (message.isUser)
-            const SizedBox(width: 50)
-          else
-            const SizedBox(width: 50),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.bookmark_border_rounded,
+                    color: AppColors.primary),
+                onPressed: _saveCurrentChat,
+                tooltip: 'Save chat',
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete_outline_rounded,
+                    color: AppColors.danger),
+                onPressed: _onPullToRefresh,
+                tooltip: 'Clear chat',
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildCapabilityCard(String text) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: ShapeDecoration(
-        color: const Color(0xFFF5F5F5),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
+  Widget _buildEmptyHeader() {
+    // Left-padded so the title clears the floating settings gear (top-right).
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md, AppSpacing.lg, 72, AppSpacing.sm),
       child: Row(
         children: [
-          const Icon(
-            Icons.check_circle_outline,
-            color: Color(0xFF155DFC),
-            size: 20,
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.primaryTint,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: const Icon(Icons.medical_services_rounded,
+                color: AppColors.primary, size: 22),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                color: Color(0xFF323142),
-                fontSize: 14,
-                fontFamily: 'Urbanist',
-                fontWeight: FontWeight.w400,
-                height: 1.4,
+          const SizedBox(width: AppSpacing.sm),
+          Text('Medi-Bot', style: AppText.titleLg),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Empty state
+  // --------------------------------------------------------------------------
+  Widget _buildEmptyState() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: AppSpacing.sm),
+          Text('How can I help\nyou today?', style: AppText.displayMd),
+          const SizedBox(height: AppSpacing.xs),
+          Text('Ask me anything, or start a guided check.',
+              style: AppText.bodyMuted),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Symptom check entry point
+          GestureDetector(
+            onTap: () => Navigator.of(context).pushNamed('/diagnosis'),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
               ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    child: const Icon(Icons.health_and_safety_rounded,
+                        color: Colors.white, size: 28),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Symptom check',
+                            style:
+                                AppText.titleMd.copyWith(color: Colors.white)),
+                        const SizedBox(height: 2),
+                        Text('Guided AI health assessment',
+                            style: AppText.caption.copyWith(
+                                color: Colors.white.withValues(alpha: 0.9))),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.arrow_forward_rounded,
+                      color: Colors.white, size: 22),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+          Text('TRY ASKING',
+              style: AppText.caption
+                  .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+          const SizedBox(height: AppSpacing.sm),
+          ..._suggestedPrompts.map(_buildPromptChip),
+          const SizedBox(height: AppSpacing.md),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPromptChip(_Prompt prompt) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _sendMessage(presetText: prompt.text),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md, vertical: 14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Icon(prompt.icon, color: AppColors.primary, size: 20),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: Text(prompt.text, style: AppText.body)),
+                const Icon(Icons.north_east_rounded,
+                    color: AppColors.textHint, size: 16),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Message bubble
+  // --------------------------------------------------------------------------
+  Widget _buildMessageBubble(ChatMessage message) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Row(
+        mainAxisAlignment:
+            message.isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!message.isUser) ...[
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.primaryTint,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: const Icon(Icons.medical_services_rounded,
+                  color: AppColors.primary, size: 20),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+          ],
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.75,
+              ),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: ShapeDecoration(
+                  color:
+                      message.isUser ? AppColors.primary : AppColors.surfaceAlt,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(AppRadius.lg),
+                      topRight: const Radius.circular(AppRadius.lg),
+                      bottomLeft:
+                          Radius.circular(message.isUser ? AppRadius.lg : 4),
+                      bottomRight:
+                          Radius.circular(message.isUser ? 4 : AppRadius.lg),
+                    ),
+                  ),
+                ),
+                child: Text(
+                  message.text,
+                  style: AppText.body.copyWith(
+                    height: 1.35,
+                    color:
+                        message.isUser ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (message.isUser) const SizedBox(width: AppSpacing.sm),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Input bar
+  // --------------------------------------------------------------------------
+  Widget _buildInputBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.border, width: 1)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: TextField(
+                controller: _messageController,
+                style: AppText.body.copyWith(height: 1.3),
+                decoration: const InputDecoration(
+                  hintText: 'Send a message…',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 10),
+                ),
+                onSubmitted: (_) => _sendMessage(),
+                maxLines: null,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          GestureDetector(
+            onTap: _isLoading ? null : () => _sendMessage(),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: _isLoading ? AppColors.textHint : AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: _isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.arrow_upward_rounded,
+                      color: Colors.white, size: 22),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+class _Prompt {
+  final IconData icon;
+  final String text;
+  const _Prompt(this.icon, this.text);
 }

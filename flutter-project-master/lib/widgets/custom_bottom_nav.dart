@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
+/// Bottom navigation: two tabs, Chat and Saved Chats.
+///
+/// Fixes the previous version where the page list had 3 entries but the nav
+/// rendered only 2 (Profile was an empty comment), and the hardcoded 48.05px
+/// side padding that broke centering on different widths.
 class CustomBottomNav extends StatelessWidget {
   final int currentIndex;
   final Function(int) onTap;
@@ -13,47 +19,37 @@ class CustomBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.only(
-        top: 19.22,
-        left: 48.05,
-        right: 48.05,
-        bottom: 38.44,
-      ),
-      decoration: const ShapeDecoration(
-        gradient: LinearGradient(
-          begin: Alignment(1.01, 0.01),
-          end: Alignment(0.00, 1.00),
-          colors: [Color(0xFFFBFCFC), Color(0xFFFBFCFC)],
-        ),
-        shape: RoundedRectangleBorder(
-          side: BorderSide(
-            width: 1.20,
-            color: Color(0xFFD9D9D9),
-          ),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(
+          top: BorderSide(width: 1, color: AppColors.border),
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Home Icon
-          _NavItem(
-            icon: Icons.home,
-            isActive: currentIndex == 0,
-            onTap: () => onTap(0),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              vertical: AppSpacing.sm, horizontal: AppSpacing.md),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _NavItem(
+                icon: Icons.chat_bubble_outline_rounded,
+                activeIcon: Icons.chat_bubble_rounded,
+                label: 'Chat',
+                isActive: currentIndex == 0,
+                onTap: () => onTap(0),
+              ),
+              _NavItem(
+                icon: Icons.bookmark_border_rounded,
+                activeIcon: Icons.bookmark_rounded,
+                label: 'Saved Chats',
+                isActive: currentIndex == 1,
+                onTap: () => onTap(1),
+              ),
+            ],
           ),
-
-          // Search Icon
-          _NavItem(
-            icon: Icons.search,
-            isActive: currentIndex == 1,
-            onTap: () => onTap(1),
-          ),
-
-          // Profile Icon
-          
-        ],
+        ),
       ),
     );
   }
@@ -61,39 +57,38 @@ class CustomBottomNav extends StatelessWidget {
 
 class _NavItem extends StatelessWidget {
   final IconData icon;
+  final IconData activeIcon;
+  final String label;
   final bool isActive;
   final VoidCallback onTap;
 
   const _NavItem({
     required this.icon,
+    required this.activeIcon,
+    required this.label,
     required this.isActive,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final color = isActive ? AppColors.primary : AppColors.textSecondary;
+    return InkWell(
       onTap: onTap,
-      child: SizedBox(
-        width: 40,
-        height: 40,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              color: isActive ? const Color(0xFF131416) : const Color(0xFF616161),
-              size: 28,
-            ),
-            // Animated indicator dot with smooth fade and scale
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOut,
-              width: 7.21,
-              height: 7.21,
-              decoration: BoxDecoration(
-                color: isActive ? const Color(0xFF131416) : Colors.transparent,
-                shape: BoxShape.circle,
+            Icon(isActive ? activeIcon : icon, color: color, size: 26),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: AppText.caption.copyWith(
+                color: color,
+                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ],

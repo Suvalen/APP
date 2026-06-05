@@ -12,6 +12,7 @@ import 'services/chat_storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
+import 'theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,13 +38,9 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Login App',
+      title: 'Medi-Bot',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        scaffoldBackgroundColor: const Color(0xFFF7F8FA),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
       home: const SplashScreen(),
       routes: {
         '/welcome': (_) =>
@@ -89,39 +86,46 @@ class _SplashScreenState extends State<SplashScreen> {
 
 class LoginForm extends StatelessWidget {
   const LoginForm({super.key});
-
+ 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
+      backgroundColor: AppColors.bg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F8FA),
+        backgroundColor: AppColors.bg,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
-        title: const Text('Login', style: TextStyle(color: Color(0xFF323142))),
-        iconTheme: const IconThemeData(color: Color(0xFF323142)),
+        title: Text('Login', style: AppText.titleLg),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.ink),
+          onPressed: () => Navigator.of(context).pop(), // back to welcome
+        ),
       ),
-      body: const YourLoginWidget(), // Use the functional login widget
+      body: const YourLoginWidget(),
     );
   }
 }
-
+ 
 class RegisterScreen extends StatelessWidget {
   const RegisterScreen({super.key});
-
+ 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
+      backgroundColor: AppColors.bg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F8FA),
+        backgroundColor: AppColors.bg,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
-        title:
-            const Text('Register', style: TextStyle(color: Color(0xFF323142))),
-        iconTheme: const IconThemeData(color: Color(0xFF323142)),
+        title: Text('Register', style: AppText.titleLg),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.ink),
+          onPressed: () => Navigator.of(context).pop(), // back to welcome/login
+        ),
       ),
-      body: const SignUpWidget(), // Use the functional signup widget
+      body: const SignUpWidget(),
     );
   }
 }

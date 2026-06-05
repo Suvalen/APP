@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import '../services/supabase_auth_service.dart';
+import '../screens/forgot_password_screen.dart';
 
 class YourLoginWidget extends StatefulWidget {
   const YourLoginWidget({super.key});
@@ -251,16 +252,11 @@ class _YourLoginWidgetState extends State<YourLoginWidget> {
                     ],
                   ),
                   TextButton(
-                    onPressed: _isLoading
-                        ? null
-                        : () {
-                            // TODO: Implement forgot password
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Forgot password feature coming soon!'),
-                              ),
-                            );
-                          },
+                    onPressed: _isLoading ? null : () {
+                      Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => const ForgotPasswordScreen(),
+                      ));
+                    },
                     child: const Text(
                       'Forgot Password?',
                       style: TextStyle(

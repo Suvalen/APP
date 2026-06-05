@@ -194,18 +194,27 @@ class _SearchContentState extends State<SearchContent> {
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
-                  : _filteredChats.isEmpty
-                      ? _buildEmptyState()
-                      : RefreshIndicator(
-                          onRefresh: _loadSavedChats,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.all(20),
-                            itemCount: _filteredChats.length,
-                            itemBuilder: (context, index) {
-                              return _buildChatCard(_filteredChats[index]);
-                            },
-                          ),
-                        ),
+                  : RefreshIndicator(
+                      onRefresh: _loadSavedChats,
+                      child: _filteredChats.isEmpty
+                          ? LayoutBuilder(
+                              builder: (context, constraints) => SingleChildScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                                  child: _buildEmptyState(),
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(20),
+                              itemCount: _filteredChats.length,
+                              itemBuilder: (context, index) {
+                                return _buildChatCard(_filteredChats[index]);
+                              },
+                            ),
+                    ),
             ),
           ],
         ),

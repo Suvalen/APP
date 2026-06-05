@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import '../widgets/custom_bottom_nav.dart';
 import 'chat_screen.dart';
 import 'search_content.dart';
-import 'profile_content.dart';
-import '../services/api_service.dart';
 
-// Main layout with bottom navigation
-// Manages which content to display based on selected tab
+/// Main layout with bottom navigation.
+///
+/// Two tabs only: Chat and Saved Chats. The Profile/Settings screen is NOT a
+/// tab — it's reached via the gear icon in each screen's header.
 class MainLayout extends StatefulWidget {
   const MainLayout({super.key});
 
@@ -17,11 +17,9 @@ class MainLayout extends StatefulWidget {
 class _MainLayoutState extends State<MainLayout> {
   int _selectedIndex = 0;
 
-  // List of content widgets for each tab
   final List<Widget> _pages = const [
-    ChatScreen(),       // Main chat interface
-    SearchContent(),    // Search page
-    ProfileContent(),   // Profile page
+    ChatScreen(),    // Chat interface
+    SearchContent(), // Saved chats / archive
   ];
 
   void _onNavTap(int index) {
@@ -40,7 +38,6 @@ class _MainLayoutState extends State<MainLayout> {
           children: _pages,
         ),
       ),
-      
       bottomNavigationBar: CustomBottomNav(
         currentIndex: _selectedIndex,
         onTap: _onNavTap,
@@ -48,4 +45,3 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 }
-
